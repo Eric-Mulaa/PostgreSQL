@@ -1,0 +1,343 @@
+CREATE TABLE BOATS (
+REG_NUM VARCHAR(7),
+YEAR NUMERIC(4),
+MAKE VARCHAR(10),
+LENGTH NUMERIC(4,1),
+BEAM NUMERIC(3),
+CONSTRAINT BOATS_PK PRIMARY KEY (REG_NUM),
+CONSTRAINT BOATS_YR_CC CHECK (YEAR > 1900),
+CONSTRAINT BOATS_LENGTH_CC CHECK (LENGTH > 0),
+CONSTRAINT BOATS_BEAM_CC CHECK (BEAM > 0)
+);
+INSERT INTO BOATS VALUES ('WN123AB',1977,'Hunter',25,96);
+INSERT INTO BOATS VALUES ('WN234CD',1999,'Calabria',23,103);
+INSERT INTO BOATS VALUES ('WN234EF',1962,'Del Mar',16,72);
+INSERT INTO BOATS VALUES ('WN456GH',1957,'Harvey',13.5,70);
+INSERT INTO BOATS VALUES ('WN567IJ',1997,'Seadoo',9,46);
+INSERT INTO BOATS VALUES ('WN678JL',1996,'Bayliner',47,179);
+
+
+
+CREATE TABLE ENGINE_TYPES(
+MAKE VARCHAR(12),
+MODEL VARCHAR(12),
+HP NUMERIC(4,1),
+FUEL VARCHAR(6),
+CONSTRAINT ENGINE_TYPES_PK PRIMARY KEY (MAKE, MODEL),
+CONSTRAINT ENGINE_TYPES_HP_CC CHECK (HP >= 0),
+CONSTRAINT ENGINE_TYPES_FUEL_CC CHECK (FUEL IN ('Gas', 'Petrol','Diesel'))
+);
+INSERT INTO ENGINE_TYPES VALUES ('Clinton','K990',9.9,'Gas');
+INSERT INTO ENGINE_TYPES VALUES ('Mercruiser','350MagMPI',300,'Gas');
+INSERT INTO ENGINE_TYPES VALUES ('Mercury','Mark30',30,'Gas');
+INSERT INTO ENGINE_TYPES VALUES ('Tohatsu','M50CEPTS',50,'Gas');
+INSERT INTO ENGINE_TYPES VALUES ('Rotax','720CC',85,'Gas');
+INSERT INTO ENGINE_TYPES VALUES ('Hino','W06DTA',310,'Diesel');
+
+
+
+CREATE TABLE ENGINES(
+SERIAL_NUM VARCHAR(7),
+YEAR NUMERIC(4),
+MAKE VARCHAR(12),
+MODEL VARCHAR(12),
+CONSTRAINT ENGINES_PK PRIMARY KEY (SERIAL_NUM),
+CONSTRAINT ENGINES_YR_CC CHECK (YEAR > 1900),
+CONSTRAINT ENGINES_FK FOREIGN KEY (MAKE, MODEL) REFERENCES ENGINE_TYPES (MAKE,MODEL) ON DELETE SET NULL
+);
+INSERT INTO ENGINES VALUES ('C1075',1975,'Clinton','K990');
+INSERT INTO ENGINES VALUES ('M30099',1999,'Mercruiser','350MagMPI');
+INSERT INTO ENGINES VALUES ('M3060',1962,'Mercury','Mark30');
+INSERT INTO ENGINES VALUES ('T5090',1990,'Tohatsu','M50CEPTS');
+INSERT INTO ENGINES VALUES ('R8596',1997,'Rotax','720CC');
+INSERT INTO ENGINES VALUES ('H31096A',1996,'Hino','W06DTA');
+INSERT INTO ENGINES VALUES ('H31096B',1996,'Hino','W06DTA');
+
+
+
+CREATE TABLE BOAT_ENGINES(
+ENGINE_SERIAL_NUM VARCHAR(7),
+BOAT_ID VARCHAR(7),
+CONSTRAINT BOAT_ENGINES_SERIALNUM_FK FOREIGN KEY (ENGINE_SERIAL_NUM) REFERENCES ENGINES (SERIAL_NUM) ON DELETE SET NULL,
+CONSTRAINT BOAT_ENGINES_BOATID_FK FOREIGN KEY (BOAT_ID) REFERENCES BOATS (REG_NUM) ON DELETE SET NULL
+);
+INSERT INTO BOAT_ENGINES VALUES ('C1075','WN123AB');
+INSERT INTO BOAT_ENGINES VALUES ('M30099','WN234CD');
+INSERT INTO BOAT_ENGINES VALUES ('M3060','WN234EF');
+INSERT INTO BOAT_ENGINES VALUES ('T5090','WN456GH');
+INSERT INTO BOAT_ENGINES VALUES ('R8596','WN567IJ');
+INSERT INTO BOAT_ENGINES VALUES ('H31096A','WN678JL');
+INSERT INTO BOAT_ENGINES VALUES ('H31096B','WN678JL');
+
+SELECT COUNT(*) 
+FROM ENGINE_TYPES;
+
+-- PART A
+-- A1. All boats (full rows)
+SELECT * FROM BOATS;
+
+-- A2. Unique boat makes (alphabetical)
+SELECT DISTINCT make
+FROM BOATS
+ORDER BY make;
+
+-- A3. Even-year boats with wide beam
+SELECT reg_num, make, year, length, beam
+FROM boats
+WHERE mod(year::int, 2) = 0
+  AND beam > 70
+ORDER BY year ASC, reg_num ASC;
+
+-- A4. Engine types by horsepower (descending)
+SELECT *
+FROM ENGINE_TYPES
+ORDER BY hp DESC, make ASC;
+
+-- Part B — Aggregates & Grouping - 15pts
+-- B1. Average boat length (single value)
+SELECT AVG(length) AS avg_length
+FROM boats;
+
+-- B2. Median boat length (single value)
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY length) AS median_length
+FROM boats;
+
+-- B3. Boat count per make (ranked)
+SELECT make, COUNT(*) AS boat_count
+FROM boats
+GROUP BY make
+ORDER BY boat_count DESC, make ASC;
+
+-- Part C — Joins
+-- C1. Total horsepower per boat
+SELECT 
+    b.reg_num,
+    b.make,
+    SUM(et.hp) AS total_hp
+FROM 
+    boats b
+JOIN 
+    boat_engines be ON b.reg_num = be.boat_id
+JOIN 
+    engines e ON be.engine_serial_num = e.serial_num
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+GROUP BY 
+    b.reg_num, b.make
+ORDER BY 
+    total_hp DESC, b.reg_num ASC;
+
+
+-- C3. Boats with at least one non-Gas engine
+SELECT DISTINCT
+    b.reg_num,
+    b.make,
+    b.year,
+    b.length,
+    b.beam
+FROM 
+    boats b
+JOIN 
+    boat_engines be ON b.reg_num = be.boat_id
+JOIN 
+    engines e ON be.engine_serial_num = e.serial_num
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+WHERE 
+    et.fuel <> 'Gas'
+ORDER BY 
+    b.reg_num ASC;
+
+-- Part D — Subqueries - 12pts
+-- D1. Boat newer than at least one of its engines (EXISTS)
+SELECT DISTINCT
+    b.reg_num,
+    b.make,
+    b.year
+FROM 
+    boats b
+WHERE 
+    EXISTS (
+        SELECT 1
+        FROM boat_engines be
+        JOIN engines e ON be.engine_serial_num = e.serial_num
+        WHERE 
+            be.boat_id = b.reg_num
+            AND e.year < b.year
+    )
+ORDER BY 
+    b.reg_num ASC;
+
+-- D2. Long & older boats (relative to average)
+SELECT
+    b.reg_num,
+    b.make,
+    b.year,
+    b.length
+FROM 
+    boats b
+WHERE 
+    b.length > 2 * (SELECT AVG(length) FROM boats)
+    AND b.year < 2000
+ORDER BY 
+    b.length DESC;
+
+-- Part E — Set Operations - 8pts
+-- E1. Diesel & pre-1999 engines (intersection)
+-- (A) Engines whose type uses Diesel fuel
+SELECT 
+    e.serial_num, 
+    e.model
+FROM 
+    engines e
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+WHERE 
+    et.fuel = 'Diesel'
+
+INTERSECT
+
+-- (B) Engines built before 1999
+SELECT 
+    e.serial_num, 
+    e.model
+FROM 
+    engines e
+WHERE 
+    e.year < 1999
+ORDER BY 
+    serial_num ASC;
+
+
+-- Part F — Small DDL & DML (run in order) - 15pts
+-- F1. Drop the existing CHECK constraint on fuel
+ALTER TABLE engine_types
+DROP CONSTRAINT engine_types_fuel_cc;
+
+-- F2. Widen the fuel column to VARCHAR(20)
+ALTER TABLE engine_types
+ALTER COLUMN fuel TYPE VARCHAR(20);
+
+-- F3. Re-add the CHECK constraint with 'Biodiesel' included
+ALTER TABLE engine_types
+ADD CONSTRAINT engine_types_fuel_cc 
+CHECK (fuel IN ('Gas', 'Petrol', 'Diesel', 'Biodiesel'));
+
+-- F4. Update all rows that currently have 'Diesel' to 'Biodiesel'
+UPDATE engine_types
+SET fuel = 'Biodiesel'
+WHERE fuel = 'Diesel';
+
+-- F5. Verify: return all rows where fuel is now 'Biodiesel'
+SELECT *
+FROM engine_types
+WHERE fuel = 'Biodiesel';
+
+
+-- Part G — Views - 14pts
+-- G1. Create high_performance view (hp > 250)
+CREATE VIEW high_performance AS
+SELECT 
+    make,
+    model,
+    hp,
+    fuel
+FROM 
+    engine_types
+WHERE 
+    hp > 250;
+
+-- Check:
+SELECT * FROM high_performance;
+
+-- G2. Create engine_distribution view (by boat make × engine make × model)
+CREATE VIEW engine_distribution AS
+SELECT 
+    b.make AS boat_make,
+    et.make AS engine_make,
+    et.model AS engine_model,
+    COUNT(*) AS engine_count
+FROM 
+    boats b
+JOIN 
+    boat_engines be ON b.reg_num = be.boat_id
+JOIN 
+    engines e ON be.engine_serial_num = e.serial_num
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+GROUP BY 
+    b.make, et.make, et.model;
+	
+
+-- Check:
+SELECT * FROM engine_distribution;
+
+-- Extra Credit (optional) - up to +10 pts
+-- Procedure: addnewboat
+-- EC1.1: Procedure to insert a new boat
+CREATE OR REPLACE PROCEDURE addnewboat(
+    reg_num TEXT,
+    year INT,
+    make TEXT,
+    length NUMERIC,
+    beam NUMERIC
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Check if reg_num already exists
+    IF EXISTS (SELECT 1 FROM boats WHERE reg_num = reg_num) THEN
+        RAISE EXCEPTION 'Boat with reg_num % already exists', reg_num;
+    END IF;
+
+    -- Insert new boat
+    INSERT INTO boats(reg_num, year, make, length, beam)
+    VALUES (reg_num, year, make, length, beam);
+END;
+$$;
+
+-- EC2 – Query Optimization with Indexing
+-- Identify a slow join
+-- Example: Querying engine count by model in engine_distribution:
+EXPLAIN ANALYZE
+SELECT 
+    b.make AS boat_make,
+    et.make AS engine_make,
+    et.model AS engine_model,
+    COUNT(*) AS engine_count
+FROM 
+    boats b
+JOIN 
+    boat_engines be ON b.reg_num = be.boat_id
+JOIN 
+    engines e ON be.engine_serial_num = e.serial_num
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+GROUP BY 
+    b.make, et.make, et.model;
+
+-- Add targeted indexes
+-- Index on engines.model (used in join)
+-- Index on boat_engines.engine_serial_num (used in join)
+CREATE INDEX idx_boat_engines_serial ON boat_engines(engine_serial_num);
+
+-- Re-run and compare
+EXPLAIN ANALYZE
+SELECT 
+    b.make AS boat_make,
+    et.make AS engine_make,
+    et.model AS engine_model,
+    COUNT(*) AS engine_count
+FROM 
+    boats b
+JOIN 
+    boat_engines be ON b.reg_num = be.boat_id
+JOIN 
+    engines e ON be.engine_serial_num = e.serial_num
+JOIN 
+    engine_types et ON e.make = et.make AND e.model = et.model
+GROUP BY 
+    b.make, et.make, et.model;
+
+
+
